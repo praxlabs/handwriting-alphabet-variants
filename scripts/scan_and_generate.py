@@ -57,6 +57,8 @@ def render_alphabet_pdf(
     variants: int = 44,
     ink_rgb: tuple[int, int, int] = (30, 30, 34),
     slant_deg: float = 0.0,
+    noise: float = 0.3,
+    imperfections: float = 0.3,
     font_path: str | None = None,
     seed: int = 42,
 ) -> None:
@@ -65,6 +67,8 @@ def render_alphabet_pdf(
     margin_x, margin_y = 90, 90
     base_font = load_font(font_path, 36)
     title_font = load_font(font_path, 42)
+    jitter_y = max(1, int(round(1 + imperfections * 6)))
+    jitter_x = max(1, int(round(1 + imperfections * 4)))
 
     pages: list[Image.Image] = []
 
@@ -76,6 +80,14 @@ def render_alphabet_pdf(
         d.text((margin_x + 20, margin_y + 20), title, fill=ink_rgb, font=title_font)
         return im, d, margin_y + 90
 
+    def add_noise(im: Image.Image) -> Image.Image:
+        if noise <= 0:
+            return im
+        arr = np.array(im, dtype=np.float32)
+        specks = rng.normal(0, noise * 12.0, arr.shape[:2])[:, :, None]
+        arr = np.clip(arr + specks, 0, 255).astype(np.uint8)
+        return Image.fromarray(arr)
+
     for label, letters in [
         ("HANDWRITING ALPHABET GUIDE - CAPITAL (A - Z)", string.ascii_uppercase),
         ("HANDWRITING ALPHABET GUIDE - LOWERCASE (a - z)", string.ascii_lowercase),
@@ -83,7 +95,7 @@ def render_alphabet_pdf(
         im, d, y = new_page(label)
         for ch in letters:
             if y > H - 140:
-                pages.append(im)
+                pages.append(add_noise(im))
                 im, d, y = new_page(label)
             x = margin_x + 15
             d.text((x, y), f"{ch} :", fill=ink_rgb, font=base_font)
@@ -93,14 +105,14 @@ def render_alphabet_pdf(
                     x = margin_x + 90
                     y += 42
                     if y > H - 100:
-                        pages.append(im)
+                        pages.append(add_noise(im))
                         im, d, y = new_page(label)
-                dy = int(rng.integers(-3, 4))
-                dx = int(rng.integers(-2, 3))
+                dy = int(rng.integers(-jitter_y, jitter_y + 1))
+                dx = int(rng.integers(-jitter_x, jitter_x + 1))
                 d.text((x + dx, y + dy), ch, fill=ink_rgb, font=base_font)
-                x += 38 + int(rng.integers(-2, 4))
+                x += 38 + int(rng.integers(-jitter_x, jitter_x + 2))
             y += 52
-        pages.append(im)
+        pages.append(add_noise(im))
 
     pages[0].save(out_pdf, save_all=True, append_images=pages[1:], resolution=150.0)
 
@@ -109,6 +121,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Scan handwriting sample & generate alphabet variants PDF.")
     parser.add_argument("--sample", required=True, help="Path to handwriting sample image.")
     parser.add_argument("--variants", type=int, default=44, help="Number of variants per letter.")
+    parser.add_argument("--noise", type=float, default=0.3, help="Paper/scan noise level (0.0 - 1.0).")
+    parser.add_argument("--imperfections", type=float, default=0.3, help="Handwriting jitter level (0.0 - 1.0).")
     parser.add_argument("--out", default="alphabet_guide.pdf", help="Output PDF path.")
     parser.add_argument("--font", default=None, help="Optional .ttf font path.")
     args = parser.parse_args()
@@ -119,9 +133,11 @@ def main() -> None:
         variants=args.variants,
         ink_rgb=profile["ink_rgb"],
         slant_deg=profile["slant_deg"],
+        noise=args.noise,
+        imperfections=args.imperfections,
         font_path=args.font,
     )
-    print(f"Generated {args.out} ({args.variants} variants/letter, ink={profile['ink_rgb']}, slant={profile['slant_deg']:.1f} deg)")
+    print(f"Generated {args.out} ({args.variants} variants/letter, noise={args.noise}, imperfections={args.imperfections})")
 
 
 if __name__ == "__main__":
